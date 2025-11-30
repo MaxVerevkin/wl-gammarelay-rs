@@ -49,7 +49,7 @@ i3status-rust hueshift block has the builtin support for this backend since 0.21
         "on-scroll-down": "busctl --user -- call rs.wl-gammarelay / rs.wl.gammarelay UpdateBrightness d -0.02"
     },
     "custom/wl-gammarelay-gamma": {
-        "format": "{}% γ",
+        "format": "{} γ",
         "exec": "wl-gammarelay-rs watch {g}",
         "on-scroll-up": "busctl --user -- call rs.wl-gammarelay / rs.wl.gammarelay UpdateGamma d +0.02",
         "on-scroll-down": "busctl --user -- call rs.wl-gammarelay / rs.wl.gammarelay UpdateGamma d -0.02"

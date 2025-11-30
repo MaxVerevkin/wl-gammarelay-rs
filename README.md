@@ -39,18 +39,21 @@ i3status-rust hueshift block has the builtin support for this backend since 0.21
     "custom/wl-gammarelay-temperature": {
         "format": "{} ",
         "exec": "wl-gammarelay-rs watch {t}",
+        "on-click": "busctl --user -- set-property rs.wl-gammarelay / rs.wl.gammarelay Temperature q 6500",
         "on-scroll-up": "busctl --user -- call rs.wl-gammarelay / rs.wl.gammarelay UpdateTemperature n +100",
         "on-scroll-down": "busctl --user -- call rs.wl-gammarelay / rs.wl.gammarelay UpdateTemperature n -100"
     },
     "custom/wl-gammarelay-brightness": {
         "format": "{}% ",
         "exec": "wl-gammarelay-rs watch {bp}",
+        "on-click": "busctl --user -- set-property rs.wl-gammarelay / rs.wl.gammarelay Brightness d 1.0",
         "on-scroll-up": "busctl --user -- call rs.wl-gammarelay / rs.wl.gammarelay UpdateBrightness d +0.02",
         "on-scroll-down": "busctl --user -- call rs.wl-gammarelay / rs.wl.gammarelay UpdateBrightness d -0.02"
     },
     "custom/wl-gammarelay-gamma": {
         "format": "{}% γ",
         "exec": "wl-gammarelay-rs watch {g}",
+        "on-click": "busctl --user -- set-property rs.wl-gammarelay / rs.wl.gammarelay Gamma d 1.0",
         "on-scroll-up": "busctl --user -- call rs.wl-gammarelay / rs.wl.gammarelay UpdateGamma d +0.02",
         "on-scroll-down": "busctl --user -- call rs.wl-gammarelay / rs.wl.gammarelay UpdateGamma d -0.02"
     },

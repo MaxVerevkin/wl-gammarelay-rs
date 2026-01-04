@@ -13,7 +13,7 @@ use rustbus::{
 use rustbus_service::{Access, InterfaceImp, MethodContext, PropContext, Service, rustbus};
 
 use crate::color::Color;
-use crate::wayland::WaylandState;
+use crate::wayland::{ColorMirrorsRoot, WaylandState};
 
 pub struct DbusServer {
     conn: DuplexConn,
@@ -82,21 +82,36 @@ impl DbusServer {
     }
 
     pub fn add_output(&mut self, reg_name: u32, name: &str) {
-        let toggle_inverted_output_cb = move |ctx: &mut MethodContext<WaylandState>, _args: ()| {
-            let global_color = ctx.state.color();
+        let reset_color_output_cb = move |ctx: &mut MethodContext<WaylandState>, _args: ()| {
+            let default_color = ctx.state.color();
+            let output = ctx.state.mut_output_by_reg_name(reg_name).unwrap();
+            output.set_color(default_color);
+            output.set_color_mirrors_root(ColorMirrorsRoot::default());
 
+            let color = output.color();
+            signal_change(ctx.conn, ctx.object_path, "Inverted", color.inverted.into());
+            signal_change(ctx.conn, ctx.object_path, "Temperature", color.temp.into());
+            signal_change(ctx.conn, ctx.object_path, "Gamma", color.gamma.into());
+            signal_change(
+                ctx.conn,
+                ctx.object_path,
+                "Brightness",
+                color.brightness.into(),
+            );
+        };
+
+        let toggle_inverted_output_cb = move |ctx: &mut MethodContext<WaylandState>, _args: ()| {
             let output = ctx.state.mut_output_by_reg_name(reg_name).unwrap();
             let color = output.color();
             let inverted = !color.inverted;
             output.set_color(Color { inverted, ..color });
+            output.set_color_mirrors_root(ColorMirrorsRoot {
+                inverted: false,
+                ..output.color_mirrors_root()
+            });
 
             let value = inverted.into();
             signal_change(ctx.conn, ctx.object_path, "Inverted", value);
-
-            if ctx.state.color().inverted != global_color.inverted {
-                let value = inverted.into();
-                signal_change(ctx.conn, "/", "Inverted", value);
-            }
         };
 
         let get_inverted_output_cb = move |ctx: PropContext<WaylandState>| {
@@ -108,29 +123,24 @@ impl DbusServer {
         };
 
         let set_inverted_output_cb = move |ctx: PropContext<WaylandState>, val: UnVariant| {
-            let global_color = ctx.state.color();
-
             let output = ctx.state.mut_output_by_reg_name(reg_name).unwrap();
             let color = output.color();
             let inverted = val.get::<bool>().unwrap();
 
             if color.inverted != inverted {
                 output.set_color(Color { inverted, ..color });
+                output.set_color_mirrors_root(ColorMirrorsRoot {
+                    inverted: false,
+                    ..output.color_mirrors_root()
+                });
 
                 let value = inverted.into();
                 signal_change(ctx.conn, ctx.object_path, "Inverted", value);
-
-                if ctx.state.color().inverted != global_color.inverted {
-                    let value = inverted.into();
-                    signal_change(ctx.conn, "/", "Inverted", value);
-                }
             }
         };
 
         let update_brightness_output_cb =
             move |ctx: &mut MethodContext<WaylandState>, args: UpdateBrightnessArgs| {
-                let global_color = ctx.state.color();
-
                 let output = ctx.state.mut_output_by_reg_name(reg_name).unwrap();
                 let color = output.color();
                 let brightness = (color.brightness + args.delta).clamp(0.0, 1.0);
@@ -140,15 +150,13 @@ impl DbusServer {
                         brightness,
                         ..color
                     });
+                    output.set_color_mirrors_root(ColorMirrorsRoot {
+                        brightness: false,
+                        ..output.color_mirrors_root()
+                    });
 
                     let value = brightness.into();
                     signal_change(ctx.conn, ctx.object_path, "Brightness", value);
-
-                    let brightness = ctx.state.color().brightness;
-                    if brightness != global_color.brightness {
-                        let value = brightness.into();
-                        signal_change(ctx.conn, "/", "Brightness", value);
-                    }
                 }
             };
 
@@ -161,8 +169,6 @@ impl DbusServer {
         };
 
         let set_brightness_output_cb = move |ctx: PropContext<WaylandState>, val: UnVariant| {
-            let global_color = ctx.state.color();
-
             let output = ctx.state.mut_output_by_reg_name(reg_name).unwrap();
             let color = output.color();
             let brightness = val.get::<f64>().unwrap().clamp(0.0, 1.0);
@@ -172,34 +178,28 @@ impl DbusServer {
                     brightness,
                     ..color
                 });
+                output.set_color_mirrors_root(ColorMirrorsRoot {
+                    brightness: false,
+                    ..output.color_mirrors_root()
+                });
 
                 let value = brightness.into();
                 signal_change(ctx.conn, ctx.object_path, "Brightness", value);
-
-                let brightness = ctx.state.color().brightness;
-                if brightness != global_color.brightness {
-                    let value = brightness.into();
-                    signal_change(ctx.conn, "/", "Brightness", value);
-                }
             }
         };
 
         let update_temperature_output_cb =
             move |ctx: &mut MethodContext<WaylandState>, args: UpdateTemperatureArgs| {
-                let global_color = ctx.state.color();
-
                 let output = ctx.state.mut_output_by_reg_name(reg_name).unwrap();
                 if let Some(new_color) = output.color().with_updated_temp(args.delta) {
                     output.set_color(new_color);
+                    output.set_color_mirrors_root(ColorMirrorsRoot {
+                        temp: false,
+                        ..output.color_mirrors_root()
+                    });
 
                     let value = new_color.temp.into();
                     signal_change(ctx.conn, ctx.object_path, "Temperature", value);
-
-                    let temp = ctx.state.color().temp;
-                    if temp != global_color.temp {
-                        let value = temp.into();
-                        signal_change(ctx.conn, "/", "Temperature", value);
-                    }
                 }
             };
 
@@ -208,45 +208,37 @@ impl DbusServer {
         };
 
         let set_temperature_output_cb = move |ctx: PropContext<WaylandState>, val: UnVariant| {
-            let global_color = ctx.state.color();
-
             let output = ctx.state.mut_output_by_reg_name(reg_name).unwrap();
             let color = output.color();
             let temp = val.get::<u16>().unwrap().clamp(1_000, 10_000);
 
             if color.temp != temp {
                 output.set_color(Color { temp, ..color });
+                output.set_color_mirrors_root(ColorMirrorsRoot {
+                    temp: false,
+                    ..output.color_mirrors_root()
+                });
 
                 let value = temp.into();
                 signal_change(ctx.conn, ctx.object_path, "Temperature", value);
-
-                let temp = ctx.state.color().temp;
-                if temp != global_color.temp {
-                    let value = temp.into();
-                    signal_change(ctx.conn, "/", "Temperature", value);
-                }
             }
         };
 
         let update_gamma_output_cb =
             move |ctx: &mut MethodContext<WaylandState>, args: UpdateGammaArgs| {
-                let global_color = ctx.state.color();
-
                 let output = ctx.state.mut_output_by_reg_name(reg_name).unwrap();
                 let color = output.color();
                 let gamma = (color.gamma + args.delta).max(0.1);
 
                 if color.gamma != gamma {
                     output.set_color(Color { gamma, ..color });
+                    output.set_color_mirrors_root(ColorMirrorsRoot {
+                        gamma: false,
+                        ..output.color_mirrors_root()
+                    });
 
                     let value = gamma.into();
                     signal_change(ctx.conn, ctx.object_path, "Gamma", value);
-
-                    let gamma = ctx.state.color().gamma;
-                    if gamma != global_color.gamma {
-                        let value = gamma.into();
-                        signal_change(ctx.conn, "/", "Gamma", value);
-                    }
                 }
             };
 
@@ -259,27 +251,78 @@ impl DbusServer {
         };
 
         let set_gamma_output_cb = move |ctx: PropContext<WaylandState>, val: UnVariant| {
-            let global_color = ctx.state.color();
-
             let output = ctx.state.mut_output_by_reg_name(reg_name).unwrap();
             let color = output.color();
             let gamma = val.get::<f64>().unwrap().max(0.1);
 
             if color.gamma != gamma {
                 output.set_color(Color { gamma, ..color });
+                output.set_color_mirrors_root(ColorMirrorsRoot {
+                    gamma: false,
+                    ..output.color_mirrors_root()
+                });
 
                 let value = gamma.into();
                 signal_change(ctx.conn, ctx.object_path, "Gamma", value);
-
-                let gamma = ctx.state.color().gamma;
-                if gamma != global_color.gamma {
-                    let value = gamma.into();
-                    signal_change(ctx.conn, "/", "Gamma", value);
-                }
             }
         };
 
+        macro_rules! get_field_mirrors_root_output_cb {
+            ($field:ident) => {
+                move |ctx: PropContext<WaylandState>| {
+                    ctx.state
+                        .output_by_reg_name(reg_name)
+                        .unwrap()
+                        .color_mirrors_root()
+                        .$field
+                }
+            };
+        }
+
+        macro_rules! set_field_mirrors_root_output_cb {
+            ($field:ident, $dbus_prop:literal) => {
+                move |ctx: PropContext<WaylandState>, val: UnVariant| {
+                    let default_color = ctx.state.color();
+                    let output = ctx.state.mut_output_by_reg_name(reg_name).unwrap();
+                    let color_mirrors_root = output.color_mirrors_root();
+                    let mirrors_root = val.get::<bool>().unwrap();
+
+                    if color_mirrors_root.$field != mirrors_root {
+                        if mirrors_root {
+                            output.set_color(Color {
+                                $field: default_color.$field,
+                                ..output.color()
+                            })
+                        }
+                        output.set_color_mirrors_root(ColorMirrorsRoot {
+                            $field: mirrors_root,
+                            ..color_mirrors_root
+                        });
+
+                        let value = mirrors_root.into();
+                        signal_change(ctx.conn, ctx.object_path, $dbus_prop, value);
+                    }
+                }
+            };
+        }
+
+        let get_inverted_mirrors_root_output_cb = get_field_mirrors_root_output_cb!(inverted);
+        let set_inverted_mirrors_root_output_cb =
+            set_field_mirrors_root_output_cb!(inverted, "Inverted");
+
+        let get_temperature_mirrors_root_output_cb = get_field_mirrors_root_output_cb!(temp);
+        let set_temperature_mirrors_root_output_cb =
+            set_field_mirrors_root_output_cb!(temp, "Temperature");
+
+        let get_gamma_mirrors_root_output_cb = get_field_mirrors_root_output_cb!(gamma);
+        let set_gamma_mirrors_root_output_cb = set_field_mirrors_root_output_cb!(gamma, "Gamma");
+
+        let get_brightness_mirrors_root_output_cb = get_field_mirrors_root_output_cb!(brightness);
+        let set_brightness_mirrors_root_output_cb =
+            set_field_mirrors_root_output_cb!(brightness, "Brightness");
+
         let gammarelay_output_iface = InterfaceImp::new("rs.wl.gammarelay")
+            .with_method::<(), ()>("ResetColor", reset_color_output_cb)
             .with_method::<(), ()>("ToggleInverted", toggle_inverted_output_cb)
             .with_method::<UpdateTemperatureArgs, ()>(
                 "UpdateTemperature",
@@ -305,6 +348,34 @@ impl DbusServer {
             .with_prop(
                 "Brightness",
                 Access::ReadWrite(get_brightness_output_cb, set_brightness_output_cb),
+            )
+            .with_prop(
+                "InvertedMirrorsRoot",
+                Access::ReadWrite(
+                    get_inverted_mirrors_root_output_cb,
+                    set_inverted_mirrors_root_output_cb,
+                ),
+            )
+            .with_prop(
+                "TemperatureMirrorsRoot",
+                Access::ReadWrite(
+                    get_temperature_mirrors_root_output_cb,
+                    set_temperature_mirrors_root_output_cb,
+                ),
+            )
+            .with_prop(
+                "GammaMirrorsRoot",
+                Access::ReadWrite(
+                    get_gamma_mirrors_root_output_cb,
+                    set_gamma_mirrors_root_output_cb,
+                ),
+            )
+            .with_prop(
+                "BrightnessMirrorsRoot",
+                Access::ReadWrite(
+                    get_brightness_mirrors_root_output_cb,
+                    set_brightness_mirrors_root_output_cb,
+                ),
             );
 
         let mut object = rustbus_service::Object::new();

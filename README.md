@@ -125,7 +125,25 @@ $ busctl --user tree rs.wl-gammarelay
 └─ /outputs
   ├─ /outputs/HDMI_A_1
   └─ /outputs/eDP_1
+
+$ busctl --user introspect rs.wl-gammarelay /outputs/eDP_1 rs.wl.gammarelay
+NAME                    TYPE     SIGNATURE RESULT/VALUE FLAGS
+.ResetColor             method   -         -            -
+.ToggleInverted         method   -         -            -
+.UpdateBrightness       method   d         -            -
+.UpdateGamma            method   d         -            -
+.UpdateTemperature      method   n         -            -
+.Brightness             property d         1            emits-change writable
+.BrightnessMirrorsRoot  property b         true         emits-change writable
+.Gamma                  property d         1            emits-change writable
+.GammaMirrorsRoot       property b         true         emits-change writable
+.Inverted               property b         false        emits-change writable
+.InvertedMirrorsRoot    property b         true         emits-change writable
+.Temperature            property q         6500         emits-change writable
+.TemperatureMirrorsRoot property b         true         emits-change writable
 ```
+
+When new outputs are added, they will inherit the root properties.
 
 You can operate on a specific output using its object path:
 
@@ -137,19 +155,31 @@ busctl --user set-property rs.wl-gammarelay /outputs/HDMI_A_1 rs.wl.gammarelay T
 busctl --user set-property rs.wl-gammarelay /outputs/eDP_1 rs.wl.gammarelay Temperature q 9000
 ```
 
-When there are several outputs, the values shown are:
-
-- for the brightness, temperature and gamma, the average of all outputs' values
-- for the inverted boolean, true if all outputs are inverted and false otherwise
-
-When updating the brightness, temperature or gamma value, the modification is applied to each output:
+If a property for a specific output hasn't been explicitly set through `/outputs`, then it will mirror changes to the root property. If a property is explicitly set for an output, that property will no longer be affected when the corresponding root property is set:
 
 ```sh
-# Get the values
-$ busctl --user -- get-property rs.wl-gammarelay /outputs/eDP_1 rs.wl.gammarelay Brightness
-d 0.7
-$ busctl --user -- get-property rs.wl-gammarelay /outputs/HDMI_A_1 rs.wl.gammarelay Brightness
-d 0.5
+# Set the HDMI output to be non-inverted
+busctl --user set-property rs.wl-gammarelay /outputs/HDMI_A_1 rs.wl.gammarelay Inverted b false
+
+# Set the temperature to `5000` for the internal monitor
+busctl --user set-property rs.wl-gammarelay /outputs/eDP_1 rs.wl.gammarelay Temperature q 5000
+
+# Invert the root. This should not affect the HDMI output, but should
+# propagate to outputs that haven't had the `Inverted` property explicitly set.
+busctl --user set-property rs.wl-gammarelay / rs.wl.gammarelay Inverted b true
+
+# Set the root temperature to `3500`. This should not affect the internal
+# monitor, but should propagate to outputs that haven't had the `Temperature`
+# property explicitly set.
+busctl --user set-property rs.wl-gammarelay / rs.wl.gammarelay Temperature q 3500
+```
+
+When updating the brightness, temperature or gamma value, the modification is applied to each output regardless of whether the output has had the corresponding property set explicitly:
+
+```sh
+# Set the values
+$ busctl --user -- set-property rs.wl-gammarelay /outputs/eDP_1 rs.wl.gammarelay Brightness d 0.7
+$ busctl --user -- set-property rs.wl-gammarelay /outputs/HDMI_A_1 rs.wl.gammarelay Brightness d 0.5
 
 # Update all outputs
 $ busctl --user -- call rs.wl-gammarelay / rs.wl.gammarelay UpdateBrightness d 0.05
@@ -161,7 +191,19 @@ $ busctl --user -- get-property rs.wl-gammarelay /outputs/HDMI_A_1 rs.wl.gammare
 d 0.55
 ```
 
-When toggling the inverted status:
+Toggling the root inverted status will not affect outputs that have had an explicit `Inverted` property set.
 
-- if all the monitors are inverted, then all of them are reverted to normal
-- otherwise, all monitors are made inverted, even if they already were inverted
+Outputs have an additional method
+
+* `ResetColor`
+
+and properties
+
+* `BrightnessMirrorsRoot`
+* `GammaMirrorsRoot`
+* `InvertedMirrorsRoot`
+* `TemperatureMirrorsRoot`
+
+Getting a "MirrorsRoot" property will display the status of whether the associated property will inherit changes to the root property. Setting a "MirrorsRoot" property to `false` will prevent changes to the root from affecting it, and setting it to `true` will reset the associated property to both use the root value and begin mirroring changes to the root.
+
+Calling `ResetColor` is equivalent to simultaneously setting each "MirrorsRoot" property to `true`.

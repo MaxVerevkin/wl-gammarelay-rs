@@ -90,36 +90,8 @@ impl wayland::WaylandState {
             .find(|output| output.reg_name() == reg_name)
     }
 
-    /// Returns the average color of all outputs, or the default color if there are no outputs
     pub fn color(&self) -> Color {
-        if self.outputs.is_empty() {
-            Color::default()
-        } else {
-            let color = self.outputs.iter().fold(
-                Color {
-                    inverted: true,
-                    brightness: 0.0,
-                    temp: 0,
-                    gamma: 0.0,
-                },
-                |color, output| {
-                    let output_color = output.color();
-                    Color {
-                        inverted: color.inverted && output_color.inverted,
-                        brightness: color.brightness + output_color.brightness,
-                        temp: color.temp + output_color.temp,
-                        gamma: color.gamma + output_color.gamma,
-                    }
-                },
-            );
-
-            Color {
-                temp: color.temp / self.outputs.len() as u16,
-                gamma: color.gamma / self.outputs.len() as f64,
-                brightness: color.brightness / self.outputs.len() as f64,
-                inverted: color.inverted,
-            }
-        }
+        self.color
     }
 
     pub fn color_changed(&self) -> bool {
@@ -127,34 +99,48 @@ impl wayland::WaylandState {
     }
 
     pub fn set_inverted(&mut self, inverted: bool) {
+        self.color = Color {
+            inverted,
+            ..self.color
+        };
         for output in &mut self.outputs {
-            let color = output.color();
-            output.set_color(Color { inverted, ..color });
+            if output.color_mirrors_root().inverted {
+                output.set_color(Color {
+                    inverted,
+                    ..output.color()
+                });
+            }
         }
     }
 
     pub fn set_brightness(&mut self, brightness: f64) {
+        self.color = Color {
+            brightness,
+            ..self.color
+        };
         for output in &mut self.outputs {
-            let color = output.color();
-            output.set_color(Color {
-                brightness,
-                ..color
-            });
+            if output.color_mirrors_root().brightness {
+                output.set_color(Color {
+                    brightness,
+                    ..output.color()
+                });
+            }
         }
     }
 
-    /// Returns `true` if any output was updated
+    /// Returns `true` if root or any output was updated
     pub fn update_brightness(&mut self, delta: f64) -> bool {
         let mut updated = false;
+
+        if let Some(new_color) = self.color.with_updated_brightness(delta) {
+            updated = true;
+            self.color = new_color;
+        }
+
         for output in &mut self.outputs {
-            let color = output.color();
-            let brightness = (color.brightness + delta).clamp(0.0, 1.0);
-            if brightness != color.brightness {
+            if let Some(new_color) = output.color().with_updated_brightness(delta) {
                 updated = true;
-                output.set_color(Color {
-                    brightness,
-                    ..color
-                });
+                output.set_color(new_color);
             }
         }
 
@@ -162,15 +148,26 @@ impl wayland::WaylandState {
     }
 
     pub fn set_temperature(&mut self, temp: u16) {
+        self.color = Color { temp, ..self.color };
         for output in &mut self.outputs {
-            let color = output.color();
-            output.set_color(Color { temp, ..color });
+            if output.color_mirrors_root().temp {
+                output.set_color(Color {
+                    temp,
+                    ..output.color()
+                });
+            }
         }
     }
 
-    /// Returns `true` if any output was updated
+    /// Returns `true` if root or any output was updated
     pub fn update_temperature(&mut self, delta: i16) -> bool {
         let mut updated = false;
+
+        if let Some(new_color) = self.color.with_updated_temp(delta) {
+            updated = true;
+            self.color = new_color;
+        }
+
         for output in &mut self.outputs {
             if let Some(new_color) = output.color().with_updated_temp(delta) {
                 updated = true;
@@ -182,21 +179,33 @@ impl wayland::WaylandState {
     }
 
     pub fn set_gamma(&mut self, gamma: f64) {
+        self.color = Color {
+            gamma,
+            ..self.color
+        };
         for output in &mut self.outputs {
-            let color = output.color();
-            output.set_color(Color { gamma, ..color });
+            if output.color_mirrors_root().gamma {
+                output.set_color(Color {
+                    gamma,
+                    ..output.color()
+                });
+            }
         }
     }
 
-    /// Returns `true` if any output was updated
+    /// Returns `true` if root or any output was updated
     pub fn update_gamma(&mut self, delta: f64) -> bool {
         let mut updated = false;
+
+        if let Some(new_color) = self.color.with_updated_gamma(delta) {
+            updated = true;
+            self.color = new_color;
+        }
+
         for output in &mut self.outputs {
-            let color = output.color();
-            let gamma = (output.color().gamma + delta).max(0.1);
-            if gamma != color.gamma {
+            if let Some(new_color) = output.color().with_updated_gamma(delta) {
                 updated = true;
-                output.set_color(Color { gamma, ..color });
+                output.set_color(new_color);
             }
         }
 

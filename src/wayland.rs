@@ -20,6 +20,7 @@ pub struct WaylandState {
     pub outputs: Vec<Output>,
     pub gamma_manager: ZwlrGammaControlManagerV1,
     pub events: VecDeque<WaylandEvent>,
+    pub color: Color,
 }
 
 pub enum WaylandEvent {
@@ -48,6 +49,7 @@ impl Wayland {
             outputs: Vec::new(),
             gamma_manager,
             events: VecDeque::new(),
+            color: Color::default(),
         };
 
         conn.add_registry_cb(wl_registry_cb);
@@ -79,6 +81,25 @@ impl Wayland {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct ColorMirrorsRoot {
+    pub temp: bool,
+    pub gamma: bool,
+    pub brightness: bool,
+    pub inverted: bool,
+}
+
+impl Default for ColorMirrorsRoot {
+    fn default() -> Self {
+        Self {
+            temp: true,
+            gamma: true,
+            brightness: true,
+            inverted: true,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Output {
     reg_name: u32,
@@ -88,6 +109,7 @@ pub struct Output {
     gamma_control: ZwlrGammaControlV1,
     ramp_size: usize,
     color_changed: bool,
+    color_mirrors_root: ColorMirrorsRoot,
 }
 
 impl Output {
@@ -106,6 +128,7 @@ impl Output {
             gamma_control: gamma_manager.get_gamma_control_with_cb(conn, output, gamma_control_cb),
             ramp_size: 0,
             color_changed: true,
+            color_mirrors_root: ColorMirrorsRoot::default(),
         }
     }
 
@@ -127,11 +150,19 @@ impl Output {
         self.color_changed
     }
 
+    pub fn color_mirrors_root(&self) -> ColorMirrorsRoot {
+        self.color_mirrors_root
+    }
+
     pub fn set_color(&mut self, color: Color) {
         if color != self.color {
             self.color = color;
             self.color_changed = true;
         }
+    }
+
+    pub fn set_color_mirrors_root(&mut self, color_mirrors_root: ColorMirrorsRoot) {
+        self.color_mirrors_root = color_mirrors_root;
     }
 
     pub fn object_path(&self) -> Option<String> {

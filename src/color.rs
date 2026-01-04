@@ -19,12 +19,32 @@ impl Default for Color {
 }
 
 impl Color {
-    /// Returns a color with update temperature, clamping it to [1K, 10K] range, or none if
+    /// Returns a color with update temperature, clamping it to [1K, 10K] range, or None if
     /// temperature could not be updated.
     pub fn with_updated_temp(self, delta: i16) -> Option<Self> {
         let new_temp = self.temp.saturating_add_signed(delta).clamp(1_000, 10_000);
         (new_temp != self.temp).then_some(Self {
             temp: new_temp,
+            ..self
+        })
+    }
+
+    /// Returns a color with update gamma, clamping it to a minimum of 0.1, or None if
+    /// gamma could not be updated.
+    pub fn with_updated_gamma(self, delta: f64) -> Option<Self> {
+        let new_gamma = (self.gamma + delta).max(0.1);
+        (new_gamma != self.gamma).then_some(Self {
+            gamma: new_gamma,
+            ..self
+        })
+    }
+
+    /// Returns a color with update brightness, clamping it to [0.0, 1.0] range, or None if
+    /// brightness could not be updated.
+    pub fn with_updated_brightness(self, delta: f64) -> Option<Self> {
+        let new_brightness = (self.brightness + delta).clamp(0.0, 1.0);
+        (new_brightness != self.brightness).then_some(Self {
+            brightness: new_brightness,
             ..self
         })
     }
